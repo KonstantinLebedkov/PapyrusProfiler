@@ -34,10 +34,6 @@ set(sources
 
         ${CMAKE_CURRENT_BINARY_DIR}/version.rc)
 
-source_group(
-        TREE ${CMAKE_CURRENT_SOURCE_DIR}
-        FILES
-        ${sources})
 
 #########################################################################################################################
 ### Build options
@@ -47,15 +43,22 @@ message("Options:")
 ########################################################################################################################
 ## Configure target DLL
 ########################################################################################################################
-find_package(CommonLibSSE CONFIG REQUIRED)
+set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(ENABLE_SKYRIM_SE OFF CACHE BOOL "" FORCE)
+set(ENABLE_SKYRIM_AE ON CACHE BOOL "" FORCE)
+set(ENABLE_SKYRIM_VR OFF CACHE BOOL "" FORCE)
+set(COMMONLIB_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../c/extern/CommonLibSSE" CACHE PATH "CommonLibSSE-NG source")
+add_subdirectory("${COMMONLIB_SOURCE}" "${CMAKE_CURRENT_BINARY_DIR}/CommonLibSSE")
+include("${COMMONLIB_SOURCE}/cmake/CommonLibSSE.cmake")
 find_package(ryml CONFIG REQUIRED)
 find_path(ARTICUNO_INCLUDE_DIRS "articuno/articuno.h")
 find_path(RAPIDXML_INCLUDE_DIRS "rapidxml/rapidxml.hpp")
 find_package(yaml-cpp CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
-find_path(SIMPLEINI_INCLUDE_DIRS "ConvertUTF.c")
+find_path(SIMPLEINI_INCLUDE_DIRS "SimpleIni.h")
 
-add_commonlibsse_plugin(${PROJECT_NAME} SOURCES ${sources})
+add_library(${PROJECT_NAME} SHARED ${sources})
+target_link_libraries(${PROJECT_NAME} PRIVATE CommonLibSSE::CommonLibSSE)
 add_library("${PROJECT_NAME}::${PROJECT_NAME}" ALIAS "${PROJECT_NAME}")
 
 target_include_directories(${PROJECT_NAME}
@@ -74,8 +77,7 @@ target_link_libraries(${PROJECT_NAME}
         PRIVATE
         ryml::ryml
         nlohmann_json::nlohmann_json
-        ${RAPIDXML_INCLUDE_DIRS}
-        yaml-cpp)
+        yaml-cpp::yaml-cpp)
 
 target_precompile_headers(${PROJECT_NAME}
         PRIVATE
