@@ -7,6 +7,24 @@ using namespace SKSE;
 using namespace SKSE::log;
 using namespace SKSE::stl;
 
+extern "C" __declspec(dllexport) constinit auto SKSEPlugin_Version = []() {
+    SKSE::PluginVersionData version;
+    version.PluginVersion(REL::Version{2, 1, 1, 0});
+    version.PluginName("PapyrusProfiler");
+    version.AuthorName("DennisSoemers");
+    version.UsesAddressLibrary();
+    version.UsesAddressLibraryV5();
+    version.UsesNoStructs();
+    return version;
+}();
+
+extern "C" __declspec(dllexport) bool SKSEAPI SKSEPlugin_Query(const SKSE::QueryInterface* skse, SKSE::PluginInfo* info) {
+    info->infoVersion = SKSE::PluginInfo::kVersion;
+    info->name = "PapyrusProfiler";
+    info->version = 0x02010010;
+    return !skse->IsEditor();
+}
+
 namespace {
     /**
      * Setup logging.
@@ -103,7 +121,7 @@ SKSEPluginLoad(const LoadInterface* skse) {
 #endif
     auto* plugin = PluginDeclaration::GetSingleton();
     auto version = plugin->GetVersion();
-    log::info("{} {} is loading...", plugin->GetName(), version);
+    log::info("{} {} is loading...", plugin->GetName(), version.string("."));
 
     Init(skse);
 
