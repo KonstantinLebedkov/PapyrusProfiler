@@ -1,3 +1,5 @@
+> Historical notes for the earlier 1.0.0 branch. See [Unified 1.3.2](README.md) for current instructions.
+
 # Unofficial Update - Papyrus Profiler 1.0.0
 
 This branch contains the C++ source used for the DLL in the [Nexus Mods package](https://www.nexusmods.com/skyrimspecialedition/mods/201163). It is an unofficial update of [Papyrus Profiler](https://github.com/DennisSoemers/PapyrusProfiler) by Dennis Soemers. The source remains under the upstream Apache-2.0 license; see `LICENSE`. The package version is 1.0.0; the SKSE plugin reports version 2.1.1.

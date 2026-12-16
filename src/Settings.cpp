@@ -1,3 +1,4 @@
+// Modified for Papyrus Profiler Unified by EvilCreator (2026).
 #include "Settings.h"
 
 Settings* Settings::GetSingleton() {
@@ -15,7 +16,7 @@ void Settings::Load() {
 
     papyrusProfilerSettings.Load(ini);
 
-    ini.SaveFile(path);
+
 }
 
 void Settings::PapyrusProfilerSettings::Load(CSimpleIniA& a_ini) {

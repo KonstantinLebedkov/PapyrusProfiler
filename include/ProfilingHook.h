@@ -1,3 +1,4 @@
+// Modified for Papyrus Profiler Unified by EvilCreator (2026).
 #pragma once
 
 #include <RE/Skyrim.h>
@@ -12,7 +13,8 @@ namespace Profiling {
     public:
         [[nodiscard]] static ProfilingHook& GetSingleton() noexcept;
 
-        static void InstallHook();
+        static void InstallHook(RE::BSScript::IVirtualMachine* vm);
+        static void CheckEnvironment();
 
         /**
          * Ways we can respond to calls.
@@ -37,14 +39,10 @@ namespace Profiling {
         /** What do we want to do with our next call? */
         ProfilerCallResponse GetNextCallResponse();
 
-        /** Mapping from stacktrace strings to call counts. */
-        std::unordered_map<std::string, uint32_t> stackCallCounts;
-        /** Mapping from stack IDs to traces we've already collected for that stack */
-        std::unordered_map<RE::VMStackID, std::unordered_set<std::string>> tracesPerStackID;
         /** Currently active config. */
         std::shared_ptr<ProfilingConfig> activeConfig;
         /** Mutex for synchronized access to the call counts map. */
-        std::mutex callCountsMapMutex;
+        std::recursive_mutex callCountsMapMutex;
         /** When did our currently-active config start running? */
         std::chrono::steady_clock::time_point activeConfigStartTime;
         /** Number of function calls we've already collected for current config. */
@@ -67,13 +65,6 @@ namespace Profiling {
         ProfilingHook& operator=(const ProfilingHook&) = delete;
         ProfilingHook& operator=(ProfilingHook&&) = delete;
     };
-
-    static RE::BSFixedString* FuncCallHook(
-        RE::BSScript::Internal::VirtualMachine* _this,
-        RE::BSScript::Stack* a_stack,
-        RE::BSTSmartPointer<RE::BSScript::Internal::IFuncCallQuery>& a_funcCallQuery);
-
-    static inline REL::Relocation<decltype(FuncCallHook)> _original_func;
 
 #pragma warning(pop)
 }  // namespace Profiling

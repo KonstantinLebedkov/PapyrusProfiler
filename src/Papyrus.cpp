@@ -1,3 +1,4 @@
+// Modified for Papyrus Profiler Unified by EvilCreator (2026).
 #include "Papyrus.h"
 #include "ProfilingHook.h"
 
@@ -18,6 +19,7 @@ namespace Profiling {
          * Provide bindings for all our Papyrus functions.
          */
         bool Bind(RE::BSScript::IVirtualMachine* vm) {
+            ProfilingHook::InstallHook(vm);
             vm->RegisterFunction("StartProfiling", PapyrusProfilerFunctions, StartProfiling, false);
             vm->RegisterFunction("StopProfiling", PapyrusProfilerFunctions, StopProfiling, false);
 

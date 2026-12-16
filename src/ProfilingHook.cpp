@@ -1,4 +1,6 @@
+// Modified for Papyrus Profiler Unified by EvilCreator (2026).
 #include <filesystem>
+#include <thread>
 #include <SKSE/SKSE.h>
 #include "ProfilingHook.h"
 
@@ -9,153 +11,98 @@ ProfilingHook& ProfilingHook::GetSingleton() noexcept {
     return instance;
 }
 
-void ProfilingHook::InstallHook() {
-    // Thanks to Nightfallstorm for: https://github.com/Nightfallstorm/Skyrim-Recursion-FPS-Fix
-    auto& trampoline = SKSE::GetTrampoline();
-    SKSE::AllocTrampoline(14);
-
-    // Hooks into BSScript::Internal::VirtualMachine::AttemptFunctionCall
-    // AttemptFunctionCall is called from from BSScript::Internal::VirtualMachine::ProcessMessageQueue
-    // 1.5.97: sub_141261CB0
-    // 1.6.640: sub_141388580
-    // hooks at offset 0x7F (1.6.640 addr: 0x1413885FF)
-    REL::Relocation<std::uintptr_t> target{RELOCATION_ID(98130, 104853), REL::VariantOffset(0x7F, 0x7F, 0x7F)};
-    _original_func = trampoline.write_call<5>(target.address(), FuncCallHook);
-}
-
-static RE::BSFixedString* Profiling::FuncCallHook(
-        RE::BSScript::Internal::VirtualMachine* _this,
-        RE::BSScript::Stack* a_stack,
-        RE::BSTSmartPointer<RE::BSScript::Internal::IFuncCallQuery>& a_funcCallQuery) {
-
-    if (a_stack && a_funcCallQuery) {
-        try {
-            // Get info from the call
-            RE::BSScript::Internal::IFuncCallQuery::CallType callType;
-            RE::BSTSmartPointer<RE::BSScript::ObjectTypeInfo> scriptInfo;
-            RE::BSScript::Variable self;
-            RE::BSScrapArray<RE::BSScript::Variable> args;
-            RE::BSFixedString functionName;
-
-            const auto owningTasklet = a_stack->owningTasklet.get();
-            a_funcCallQuery->GetFunctionCallInfo(callType, scriptInfo, functionName, self, args);
-            if (scriptInfo.get()) {
-                ProfilingHook& profilingHook = ProfilingHook::GetSingleton();
-                ProfilingHook::ProfilerCallResponse callResponse = profilingHook.GetNextCallResponse();
-
-                if (callResponse == ProfilingHook::ProfilerCallResponse::Record) {
-                    if (!profilingHook.printedStartProfileMessage) {
-                        RE::DebugMessageBox("Papyrus Profiling starts now.");
-                        profilingHook.printedStartProfileMessage = true;
-                    }
-
-                    // Collect info from this stack
-                    std::string stackTraceStr = std::format("{}.{}", scriptInfo.get()->GetName(), functionName.c_str());
-
-                    RE::BSScript::StackFrame* stackFrame = a_stack->top;
-                    if (stackFrame) {
-                        while (stackFrame) {
-                            if (stackFrame->owningFunction && stackFrame->owningFunction.get()) {
-                                const auto scriptName = stackFrame->owningFunction.get()->GetObjectTypeName().c_str();
-                                const auto funcName = stackFrame->owningFunction.get()->GetName().c_str();
-                                stackTraceStr = std::format("{}.{};", scriptName, funcName) + stackTraceStr;
-                            }
-                            stackFrame = stackFrame->previousFrame;
-                        }
-                    }
-
-                    bool matchesFilters = true;
-
-                    if (profilingHook.activeConfig->includeFilters.size() > 0) {
-                        matchesFilters = false;
-
-                        for (const std::regex& filter : profilingHook.activeConfig->includeFilters) {
-                            if (std::regex_match(stackTraceStr, filter)) {
-                                matchesFilters = true;
-                                break;
-                            }
-                        }
-                    }
-                    
-                    if (matchesFilters) {
-                        for (const std::regex& filter : profilingHook.activeConfig->excludeFilters) {
-                            if (std::regex_match(stackTraceStr, filter)) {
-                                matchesFilters = false;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (matchesFilters) {
-                        if (profilingHook.outputLogger &&
-                            profilingHook.activeConfig->writeMode == ProfilingConfig::ProfileWriteMode::WriteLive) {
-
-                            { 
-                                std::lock_guard<std::mutex> lockGuard(profilingHook.callCountsMapMutex); 
-                                if (!profilingHook.tracesPerStackID.contains(a_stack->stackID)) {
-                                    profilingHook.tracesPerStackID.emplace(a_stack->stackID,
-                                                                           std::unordered_set<std::string>());
-                                }
-
-                                if (!profilingHook.tracesPerStackID[a_stack->stackID].contains(stackTraceStr)) {
-                                    profilingHook.outputLogger->info(std::format("{} {}", stackTraceStr, 1));
-                                    profilingHook.tracesPerStackID[a_stack->stackID].emplace(stackTraceStr);
-                                }
-                            }
-                        } else if (profilingHook.activeConfig->writeMode !=
-                                   ProfilingConfig::ProfileWriteMode::WriteLive) {
-                            {
-                                std::lock_guard<std::mutex> lockGuard(profilingHook.callCountsMapMutex);
-                                if (!profilingHook.tracesPerStackID.contains(a_stack->stackID)) {
-                                    profilingHook.tracesPerStackID.emplace(a_stack->stackID,
-                                                                           std::unordered_set<std::string>());
-                                }
-
-                                if (!profilingHook.tracesPerStackID[a_stack->stackID].contains(stackTraceStr)) {
-                                    profilingHook.stackCallCounts[stackTraceStr] =
-                                        profilingHook.stackCallCounts[stackTraceStr] + 1;
-                                    profilingHook.tracesPerStackID[a_stack->stackID].emplace(stackTraceStr);
-                                }
-                            }
-                        }
-                    }
-                } else if (profilingHook.activeConfig) {
-                    if (callResponse == ProfilingHook::ProfilerCallResponse::LimitHit) {
-                        // Stop profiling
-                        if (profilingHook.outputLogger) {
-                            if (profilingHook.activeConfig->writeMode ==
-                                ProfilingConfig::ProfileWriteMode::WriteAtEnd) {
-                                // We'll now write everything we've collected.
-                                {
-                                    std::lock_guard<std::mutex> lockGuard(profilingHook.callCountsMapMutex);
-                                    for (const auto& [stackTraceStr, callCount] : profilingHook.stackCallCounts) {
-                                        profilingHook.outputLogger->info(
-                                            std::format("{} {}", stackTraceStr, callCount));
-                                    }
-                                }
-                            }
-
-                            profilingHook.outputLogger->flush();
-                            spdlog::drop(profilingHook.activeConfig->outFilename);
-                            profilingHook.outputLogger.reset();
-                        }
-
-                        profilingHook.activeConfig.reset();
-                        RE::DebugMessageBox("Papyrus Profiling is now finished.");
-                    }
-                }
-            }
-        } catch (...) {
-            logger::error("Exception caught in Papyrus Profiler!");
-        }
+#include "FrameCollector.h"
+#include "OpenPapyrusAPI.h"
+namespace {
+using Policy = RE::BSScript::IProfilePolicy;
+using Str = const RE::BSFixedString&;
+using Var = const RE::BSScript::Variable&;
+using ID = std::uint32_t;
+using Callback = void (*)(Policy*, ID, ID, Var, Str, Str, Str);
+Callback originalPush{}, originalPop{};
+std::atomic<uint64_t> epoch{}; // odd while recording
+std::atomic<bool> first{};
+FrameCollector frames;
+#ifdef PROFILER_OFFLINE_TEST
+std::string dialogEvents;
+#endif
+void showProfileDialog(bool starting) {
+#ifdef PROFILER_OFFLINE_TEST
+    dialogEvents += starting ? 'S' : 'F';
+#else
+    // Recording and automatic stop can run on VM workers or a timer.
+    if (auto* tasks = SKSE::GetTaskInterface()) {
+        tasks->AddTask([starting] {
+            RE::DebugMessageBox(starting ? "Papyrus Profiling starts now." :
+                                           "Papyrus Profiling is now finished.");
+        });
+    } else {
+        logger::warn("Cannot queue Papyrus profiling dialog without SKSE tasks");
     }
-
-    // Let the engine run its normal code
-    return _original_func(_this, a_stack, a_funcCallQuery);
+#endif
 }
+#include "Unified.inl"
+
+template<bool Push>
+void collect(ID id, ID depth, const char* type, const char* fn, const std::string* full=nullptr) {
+    auto session = epoch.load();
+    if (!(session & 1)) return;
+    auto& hook = ProfilingHook::GetSingleton();
+    std::lock_guard lock(hook.callCountsMapMutex);
+    if (epoch.load() != session || !hook.activeConfig) return;
+    try {
+        if constexpr (!Push) { frames.pop(id, depth); return; }
+        using Result = ProfilingHook::ProfilerCallResponse;
+        auto response = hook.GetNextCallResponse();
+        if (response == Result::LimitHit) {
+            if (selected.mode!=Mode::nativeAPI) hook.StopCurrentConfig();
+            return;
+        }
+        auto& cfg = *hook.activeConfig;
+        if (response == Result::Record && !hook.printedStartProfileMessage) {
+            logger::info("Recording profiler events");
+            hook.printedStartProfileMessage = true;
+            showProfileDialog(true);
+        }
+        auto emit=[&](const std::string& trace) {
+                if (cfg.writeMode == ProfilingConfig::ProfileWriteMode::WriteLive && hook.outputLogger)
+                    hook.outputLogger->info("{} 1", trace);
+                else if (cfg.writeMode == ProfilingConfig::ProfileWriteMode::WriteAtEnd)
+                    ++frames.counts[trace];
+            };
+        if (full) {
+            ++frames.pushed;
+            if (response==Result::Record) frames.store(id,*full,false,cfg,emit);
+        } else frames.push(id,depth,type,fn,response==Result::Record,cfg,emit);
+        if (cfg.maxNumCalls && hook.numFuncCallsCollected >= cfg.maxNumCalls) {
+            if (selected.mode==Mode::nativeAPI) hook.hitLimits=true;
+            else hook.StopCurrentConfig();
+        }
+    } catch (...) { ++frames.failures; }
+}
+
+template<bool Push>
+void onFrame(Policy* policy, ID id, ID depth, Var self, Str type, Str state, Str fn) {
+    (Push ? originalPush : originalPop)(policy, id, depth, self, type, state, fn);
+    if constexpr (Push) {
+        if (!first.load() && !first.exchange(true)) logger::info("First StackFramePushed, stack={} depth={}", id, depth);
+    }
+    collect<Push>(id, depth, type.c_str(), fn.c_str());
+}
+#include "FullEntry.inl"
+#include "ApiStream.inl"
+#include "Backend.inl"
 
 void ProfilingHook::RunConfig(const std::string& configFile) {
+    std::lock_guard lock(callCountsMapMutex);
+    // Preserve the ABI 1 subscription only across a direct Start -> Start.
+    Carry transfer;
+    stream.rotate=activeConfig && stream.token && !entryAPI;
     StopCurrentConfig();
+
+#ifndef PROFILER_OFFLINE_TEST
+    if (selected.mode==Mode::unavailable) { logger::error("Cannot start: no VM backend"); return; }
+#endif
 
     std::shared_ptr<ProfilingConfig> config;
 
@@ -174,8 +121,13 @@ void ProfilingHook::RunConfig(const std::string& configFile) {
         if (config->writeMode == ProfilingConfig::ProfileWriteMode::WriteAtEnd ||
             config->writeMode == ProfilingConfig::ProfileWriteMode::WriteLive) {
             // Create new output logger
+#ifdef PROFILER_OFFLINE_TEST
+            std::optional<std::filesystem::path> basePath = "test-output";
+#else
             auto basePath = SKSE::log::log_directory();
+            if (!basePath) { logger::error("Missing log directory"); return; }
             *basePath /= SKSE::PluginDeclaration::GetSingleton()->GetName();
+#endif
             auto path = *basePath / std::format("{}_{}.log", config->outFilename, 0);
 
             if (std::filesystem::exists(path)) {
@@ -218,62 +170,85 @@ void ProfilingHook::RunConfig(const std::string& configFile) {
         // Do this assignment at the end for thread-safety, want everything fully
         // initialised/processed first.
         activeConfig = config;
+        transfer.restore();
+        ++epoch;
+        if (selected.mode==Mode::nativeAPI && !stream.start(epoch.load())) {
+            StopCurrentConfig();
+            return;
+        }
+        logger::info("Session={} backend={} output={}",epoch.load(),backend(),config->outFilename);
+        if (!_stricmp(configFile.c_str(),"PPUnifiedTest.json")) {
+            probe.running=true;
+#ifndef PROFILER_OFFLINE_TEST
+            if (auto* tasks=SKSE::GetTaskInterface())
+                tasks->AddTask([session=epoch.load()] { dispatchProbe(session); });
+            else logger::error("Missing SKSE task interface");
+#endif
+        }
     }
 }
 
 void ProfilingHook::StopCurrentConfig() {
+    std::lock_guard lock(callCountsMapMutex);
     if (activeConfig.get()) {
+        if (selected.mode==Mode::nativeAPI) stream.stop(*this);
+        if (epoch.load() & 1) ++epoch;
+        logger::info("backend={} pushes={} skipped={} recorded={} unique={} duplicates={} partial={} partialUnique={} failures={}",
+            backend(), frames.pushed, numSkippedCalls, numFuncCallsCollected, frames.accepted, frames.duplicates, frames.partial, frames.partialUnique, frames.failures);
+        if (!frames.pushed) logger::warn("Empty session backend={} firstEventSeen={}. Check selected provider and event delivery.",backend(),first.load());
+        if (probe.running) {
+            logger::info("PPUnifiedTest {} backend={} queued={} completed={} correct={} stacks={} unique={} duplicates={} failures={}",
+                probe.pass(frames) && !stream.broken && !stream.truncated && !stream.resets ? "PASS" : "FAIL", backend(), probe.queued, probe.completed, probe.correct,
+                frames.seen.size(), frames.accepted, frames.duplicates, frames.failures);
+        }
         // First stop already-active config
         hitLimits = true;  // Set this to true so we stop interacting with hooked calls for now.
         if (outputLogger) {
             // Let already-active config finish any writing if it wants to
             if (activeConfig->writeMode == ProfilingConfig::ProfileWriteMode::WriteAtEnd) {
-                // We'll now write everything we've collected.
-                {
-                    std::lock_guard<std::mutex> lockGuard(callCountsMapMutex);
-
-                    for (const auto& [stackTraceStr, callCount] : stackCallCounts) {
-                        outputLogger->info(std::format("{} {}", stackTraceStr, callCount));
-                    }
-
-                    stackCallCounts.clear();
-                    tracesPerStackID.clear();
-                }
+                for (const auto& [trace, count] : frames.counts)
+                    outputLogger->info("{} {}", trace, count);
             }
-
-            spdlog::drop(activeConfig->outFilename);
+            outputLogger->flush();
             outputLogger.reset();
         }
 
         activeConfig.reset();
-        RE::DebugMessageBox("Papyrus Profiling is now finished.");
+        if (printedStartProfileMessage) showProfileDialog(false);
+        logger::info("Papyrus profiling finished.");
     }
 
     ResetData();
 }
 
-void ProfilingHook::ResetData() { 
-    numFuncCallsCollected = 0; 
+void ProfilingHook::ResetData() {
+    std::lock_guard lock(callCountsMapMutex);
+    if (stream.rotate && stream.token && Carry::target) Carry::target->save();
+    stream = {};
+    probe = {};
+    frames = {};
+    numFuncCallsCollected = 0;
     numSkippedCalls = 0;
-    stackCallCounts.clear();
-    tracesPerStackID.clear();
+
+
     hitLimits = false;
     printedStartProfileMessage = false;
 }
 
 ProfilingHook::ProfilerCallResponse ProfilingHook::GetNextCallResponse() {
+    std::lock_guard lock(callCountsMapMutex);
     Profiling::ProfilingConfig* const config = activeConfig.get();
     if (!config) {
         return ProfilerCallResponse::Skip;
     }
 
-    // All the following we want to synchronize, for reading/writing of 
+    // All the following we want to synchronize, for reading/writing of
     // numSkippedCalls and numFuncCallsCollected, and return appropriate
     // responses.
-    static std::mutex mtx;
+
 
     {
-        std::lock_guard<std::mutex> lockGuard(mtx);
+
 
         if (hitLimits) {
             return ProfilerCallResponse::LimitExceeded;
@@ -285,7 +260,7 @@ ProfilingHook::ProfilerCallResponse ProfilingHook::GetNextCallResponse() {
         }
 
         if (config->numSkipSeconds > 0) {
-            const auto currentTime = std::chrono::steady_clock::now();
+            const auto currentTime = selected.mode==Mode::nativeAPI ? eventTime : Clock::now();
             const auto elapsedTime =
                 std::chrono::duration_cast<std::chrono::seconds>(currentTime - activeConfigStartTime).count();
 
@@ -301,7 +276,7 @@ ProfilingHook::ProfilerCallResponse ProfilingHook::GetNextCallResponse() {
         }
 
         if (config->maxNumSeconds > 0) {
-            const auto currentTime = std::chrono::steady_clock::now();
+            const auto currentTime = selected.mode==Mode::nativeAPI ? eventTime : Clock::now();
             const auto elapsedTime =
                 std::chrono::duration_cast<std::chrono::seconds>(currentTime - activeConfigStartTime).count();
 

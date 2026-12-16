@@ -1,0 +1,8 @@
+{
+  "OutFilename": "PPUnifiedTest",
+  "MaxFilepathSuffix": 3,
+  "WriteMode": 0,
+  "IncludeFilters": [
+    "PPUnifiedProbe\\..*"
+  ]
+}

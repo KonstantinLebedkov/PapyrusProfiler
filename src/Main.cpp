@@ -1,3 +1,4 @@
+// Modified for Papyrus Profiler Unified by EvilCreator (2026).
 #include <stddef.h>
 #include "Papyrus.h"
 #include "ProfilingHook.h"
@@ -9,19 +10,20 @@ using namespace SKSE::stl;
 
 extern "C" __declspec(dllexport) constinit auto SKSEPlugin_Version = []() {
     SKSE::PluginVersionData version;
-    version.PluginVersion(REL::Version{2, 1, 1, 0});
+    version.PluginVersion(REL::Version{2, 5, 2, 0});
     version.PluginName("PapyrusProfiler");
     version.AuthorName("DennisSoemers");
     version.UsesAddressLibrary();
     version.UsesAddressLibraryV5();
-    version.UsesNoStructs();
+    version.UsesStructsPost629();
+
     return version;
 }();
 
 extern "C" __declspec(dllexport) bool SKSEAPI SKSEPlugin_Query(const SKSE::QueryInterface* skse, SKSE::PluginInfo* info) {
     info->infoVersion = SKSE::PluginInfo::kVersion;
     info->name = "PapyrusProfiler";
-    info->version = 0x02010010;
+    info->version = 0x02050020;
     return !skse->IsEditor();
 }
 
@@ -59,17 +61,6 @@ namespace {
     }
 
     /**
-     * Initialize the hooks.
-     */
-    void InitializeHooks() {
-        log::trace("Initializing hooks...");
-
-        Profiling::ProfilingHook::InstallHook();
-
-        log::trace("Hooks initialized.");
-    }
-
-    /**
      * Register new Papyrus functions.
      */
     void InitializePapyrus() {
@@ -82,7 +73,11 @@ namespace {
     }
 
     void MessageHandler(SKSE::MessagingInterface::Message* a_msg) {
-        switch (a_msg->type) { 
+        switch (a_msg->type) {
+            case SKSE::MessagingInterface::kDataLoaded: {
+                Profiling::ProfilingHook::CheckEnvironment();
+                break;
+            }
             // Whenever we load a game (or start a new game), we want to start up the profiling config
             // as specified in the .ini file
             case SKSE::MessagingInterface::kNewGame:
@@ -131,7 +126,6 @@ SKSEPluginLoad(const LoadInterface* skse) {
         logger::error("Exception caught when loading settings! Default settings will be used");
     }
 
-    InitializeHooks();
     InitializePapyrus();
     SKSE::GetMessagingInterface()->RegisterListener(MessageHandler);
 
