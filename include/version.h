@@ -5,7 +5,7 @@
 //
 // Instead, edit the template in /cmake/version.h.in
 
-#define PROJECT_VER 2.5.2
+#define PROJECT_VER 2.6.0
 #define PROJECT_VER_MAJOR 2
-#define PROJECT_VER_MINOR 5
-#define PROJECT_VER_PATCH 2
+#define PROJECT_VER_MINOR 6
+#define PROJECT_VER_PATCH 0

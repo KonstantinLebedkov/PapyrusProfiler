@@ -10,7 +10,7 @@ using namespace SKSE::stl;
 
 extern "C" __declspec(dllexport) constinit auto SKSEPlugin_Version = []() {
     SKSE::PluginVersionData version;
-    version.PluginVersion(REL::Version{2, 5, 2, 0});
+    version.PluginVersion(REL::Version{2, 6, 0, 0});
     version.PluginName("PapyrusProfiler");
     version.AuthorName("DennisSoemers");
     version.UsesAddressLibrary();
@@ -23,7 +23,7 @@ extern "C" __declspec(dllexport) constinit auto SKSEPlugin_Version = []() {
 extern "C" __declspec(dllexport) bool SKSEAPI SKSEPlugin_Query(const SKSE::QueryInterface* skse, SKSE::PluginInfo* info) {
     info->infoVersion = SKSE::PluginInfo::kVersion;
     info->name = "PapyrusProfiler";
-    info->version = 0x02050020;
+    info->version = 0x02060000;
     return !skse->IsEditor();
 }
 

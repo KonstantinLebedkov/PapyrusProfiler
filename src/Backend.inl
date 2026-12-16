@@ -65,6 +65,7 @@ Mode install(VM* vm) {
         isOpen ? REL::Version::unpack(metadata->pluginVersion).string(".") : std::string("n/a"));
     if (get) {
         entryAPI=negotiateEntry(get,vm);
+        logger::info("CPU execution intervals available={}",cpu::supported());
         if (entryAPI) {
             logger::info("Open Papyrus ABI 3 OP_PROFILE_ENTRY owns_vm=true. Full frame capture, bEnableProfiling not required.");
             return Mode::nativeAPI;

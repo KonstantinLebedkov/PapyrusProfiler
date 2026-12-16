@@ -1,9 +1,10 @@
+// Modified for Papyrus Profiler Unified by EvilCreator (2026).
 #include <filesystem>
 #include "ProfilingConfig.h"
 #include "tojson.hpp"
 
 // Default config which we use if console command with no args is used to start profiling
-Profiling::ProfilingConfig::ProfilingConfig() 
+Profiling::ProfilingConfig::ProfilingConfig()
     : outFilename("PapyrusProfilerOutput"), maxFilepathSuffix(3), writeMode(ProfileWriteMode::WriteAtEnd) {}
 
 Profiling::ProfilingConfig::ProfilingConfig(const std::string& configPath) {
@@ -65,7 +66,7 @@ void Profiling::ProfilingConfig::PopulateConfig(Profiling::ProfilingConfig& conf
 
     if (jsonData.contains("OutFilename")) {
         config.outFilename = jsonData["OutFilename"];
-    } 
+    }
     if (jsonData.contains("MaxFilepathSuffix")) {
         config.maxFilepathSuffix = jsonData["MaxFilepathSuffix"];
     }
@@ -100,5 +101,12 @@ void Profiling::ProfilingConfig::PopulateConfig(Profiling::ProfilingConfig& conf
         }
     }
 
+    config.cpu = jsonData.value("CpuProfiling", false);
+    if (config.cpu && (config.outFilename.empty() || config.outFilename.find_first_of("/\\:") != std::string::npos ||
+        config.writeMode != ProfileWriteMode::WriteAtEnd || config.numSkipCalls || config.maxNumCalls ||
+        (config.maxNumSeconds && config.numSkipSeconds >= config.maxNumSeconds))) {
+        detectedFailure = true;
+        logger::error("CPU profiles need a filename, WriteMode 0 and time limits only, with skip below duration");
+    }
     config.failedLoadFromFile = detectedFailure;
 }

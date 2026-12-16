@@ -1,0 +1,10 @@
+{
+  "CpuProfiling": true,
+  "OutFilename": "PPCPUTest",
+  "WriteMode": 0,
+  "MaxNumSeconds": 0,
+  "MaxFilepathSuffix": 3,
+  "IncludeFilters": [
+    "PPUnifiedProbe\\..*"
+  ]
+}

@@ -1,3 +1,4 @@
+// Modified for Papyrus Profiler Unified by EvilCreator (2026).
 #ifndef OPENPAPYRUS_API_H
 #define OPENPAPYRUS_API_H
 
@@ -167,7 +168,14 @@ typedef struct OP_API_V2 {
  * are stable for a read-only walk during begin. Do not call the VM.
  * End closes the notification before Call, not the function invocation. */
 #define OP_CAP_PROFILE_ENTRY 1073741824u
+#define OP_CAP_CHECKED_REPLAY 2147483648u
 #define OP_PROFILE_ENTRY 8192u
+/* Paired same-thread execution intervals. Borrow frame and ancestry only in begin.
+ * flags contains OP_CPU_NATIVE only for native execution. No lifetime ticket.
+ * Check size through capabilities2 before reading the new capability word. */
+#define OP_CPU_SLICE 16384u
+#define OP_CPU_NATIVE 1u
+#define OP_CAP2_CPU_SLICE 1ull
 typedef struct OP_ProfileEntryBegin {
 	OP_Begin begin;
 	uint64_t timestamp_ns; /* steady_clock, same domain as OP_Event */
@@ -331,6 +339,10 @@ typedef struct OP_API_V3 {
 	uint32_t (*begin_change)(const void* vm, uint64_t generation, uint64_t* token);
 	/* Release exactly once after stabilization or confirmed discard, even after generation change. */
 	uint32_t (*end_change)(uint64_t token);
+	/* Borrowed live IFunction. 1 only for a verified native, void, non-latent original.
+	 * Requires OP_CAP_CHECKED_REPLAY and size through this field. */
+	uint32_t (*can_replay_void)(const void* function);
+	uint64_t capabilities2;
 } OP_API_V3;
 #pragma pack(pop)
 

@@ -1,0 +1,7 @@
+{
+  "CpuProfiling": true,
+  "OutFilename": "PPCPU",
+  "WriteMode": 0,
+  "MaxNumSeconds": 60,
+  "MaxFilepathSuffix": 3
+}

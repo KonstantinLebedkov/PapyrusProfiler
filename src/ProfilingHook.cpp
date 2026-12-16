@@ -1,5 +1,6 @@
 // Modified for Papyrus Profiler Unified by EvilCreator (2026).
 #include <filesystem>
+#include <fstream>
 #include <thread>
 #include <SKSE/SKSE.h>
 #include "ProfilingHook.h"
@@ -90,6 +91,7 @@ void onFrame(Policy* policy, ID id, ID depth, Var self, Str type, Str state, Str
     collect<Push>(id, depth, type.c_str(), fn.c_str());
 }
 #include "FullEntry.inl"
+#include "Cpu.inl"
 #include "ApiStream.inl"
 #include "Backend.inl"
 
@@ -114,6 +116,11 @@ void ProfilingHook::RunConfig(const std::string& configFile) {
         config = std::make_shared<ProfilingConfig>(configFile);
     }
 
+    std::filesystem::path cpuPrefix;
+    if (config->cpu && (selected.mode!=Mode::nativeAPI || !cpu::supported())) {
+        logger::error("CPU profile unavailable. Requires OP_CAP2_CPU_SLICE and OP_PROFILE_ENTRY. Ordinary profiling remains available.");
+        return;
+    }
     if (config->failedLoadFromFile) {
         logger::error("Not running config because it failed to load: {}", configFile);
         config.reset();
@@ -155,12 +162,17 @@ void ProfilingHook::RunConfig(const std::string& configFile) {
                 path = *basePath / std::format("{}_{}.log", config->outFilename, idxToUse);
             }
 
+            if (config->cpu) {
+                std::filesystem::create_directories(*basePath);
+                cpuPrefix=path.replace_extension();
+            } else {
             outputLogger = std::make_unique<spdlog::logger>(
                 config->outFilename, std::make_unique<spdlog::sinks::basic_file_sink_mt>(path.string(), true));
 
             outputLogger->set_level(spdlog::level::info);
             outputLogger->flush_on(spdlog::level::info);
             outputLogger->set_pattern("%v");
+            }
         }
     }
 
@@ -170,14 +182,22 @@ void ProfilingHook::RunConfig(const std::string& configFile) {
         // Do this assignment at the end for thread-safety, want everything fully
         // initialised/processed first.
         activeConfig = config;
-        transfer.restore();
+        if (!config->cpu) transfer.restore();
         ++epoch;
-        if (selected.mode==Mode::nativeAPI && !stream.start(epoch.load())) {
+        const bool cpuTest=config->cpu && !_stricmp(configFile.c_str(),"PPCPUTest.json");
+        if (config->cpu) {
+            if (!cpu::start(*this,std::move(cpuPrefix),cpuTest)) {
+                ++epoch;
+                activeConfig.reset();
+                ResetData();
+                return;
+            }
+        } else if (selected.mode==Mode::nativeAPI && !stream.start(epoch.load())) {
             StopCurrentConfig();
             return;
         }
         logger::info("Session={} backend={} output={}",epoch.load(),backend(),config->outFilename);
-        if (!_stricmp(configFile.c_str(),"PPUnifiedTest.json")) {
+        if (cpuTest || (!config->cpu && !_stricmp(configFile.c_str(),"PPUnifiedTest.json"))) {
             probe.running=true;
 #ifndef PROFILER_OFFLINE_TEST
             if (auto* tasks=SKSE::GetTaskInterface())
@@ -191,6 +211,13 @@ void ProfilingHook::RunConfig(const std::string& configFile) {
 void ProfilingHook::StopCurrentConfig() {
     std::lock_guard lock(callCountsMapMutex);
     if (activeConfig.get()) {
+        if (activeConfig->cpu) {
+            cpu::stop();
+            if (epoch.load() & 1) ++epoch;
+            activeConfig.reset();
+            ResetData();
+            return;
+        }
         if (selected.mode==Mode::nativeAPI) stream.stop(*this);
         if (epoch.load() & 1) ++epoch;
         logger::info("backend={} pushes={} skipped={} recorded={} unique={} duplicates={} partial={} partialUnique={} failures={}",

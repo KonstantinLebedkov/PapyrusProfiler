@@ -1,3 +1,4 @@
+// Modified for Papyrus Profiler Unified by EvilCreator (2026).
 #pragma once
 
 #include <nlohmann/json.hpp>
@@ -11,10 +12,10 @@ namespace Profiling {
 	class ProfilingConfig {
     public:
 
-        /** 
+        /**
          * Different modes for writing.
          */
-        enum class ProfileWriteMode : std::uint32_t { 
+        enum class ProfileWriteMode : std::uint32_t {
             WriteAtEnd = 0,         // Write all data at once at the end
             WriteLive = 1,          // Continously write data as we collect it
             NoWrite = 2,            // Don't write anything at all (to a file)
@@ -31,9 +32,9 @@ namespace Profiling {
         /** Any stacktraces that match any of these filters (regex) are excluded from collected data. */
         std::vector<std::regex> excludeFilters;
 
-        /** 
-         * Filename we want to write our output to (without file extension). 
-         * A suffix and file extension will be added to this. 
+        /**
+         * Filename we want to write our output to (without file extension).
+         * A suffix and file extension will be added to this.
          */
         std::string outFilename = "";
 
@@ -56,6 +57,7 @@ namespace Profiling {
         ProfileWriteMode writeMode = ProfileWriteMode::WriteAtEnd;
 
         /** Did we fail to correctly load this config from a file? */
+        bool cpu = false;
         bool failedLoadFromFile = false;
 
         static void PopulateConfig(ProfilingConfig& config, const json& jsonData, const std::string& configPath);
